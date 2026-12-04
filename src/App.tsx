@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import type { SkillInfo } from './types'
 import { initStore, useStore } from './store'
 import { clearUrlSettingParams, hasUrlSettingParams } from './lib/urlSettings'
-import { createDefaultDeploymentProfile, hasDefaultPresetConfig } from './providers/profileConfig'
+import { createDefaultDeploymentProfile, createDefaultTextProfile, hasDefaultPresetConfig, hasDefaultTextProfile } from './providers/profileConfig'
 import { getCustomProviderConfigUrl, hasEmbeddedDefaultConfig, loadCustomProviderSettingsFromUrl, loadEmbeddedDefaultConfig } from './lib/customProviderConfigUrl'
 import { createErrorDialog } from './lib/errorDialog'
 import { setPresetConfig } from './lib/presetConfig'
@@ -178,7 +178,13 @@ export default function App() {
         : customProviderConfigUrl
           ? await loadCustomProviderSettingsFromUrl(customProviderConfigUrl)
           : hasDefaultPresetConfig()
-            ? { customProviders: [], profiles: [{ ...createDefaultDeploymentProfile(), isDefault: true }] }
+            ? {
+                customProviders: [],
+                profiles: [
+                  { ...createDefaultDeploymentProfile(), isDefault: true },
+                  ...(hasDefaultTextProfile() ? [createDefaultTextProfile()] : []),
+                ],
+              }
             : null
       setPresetConfig(importedSettings)
 

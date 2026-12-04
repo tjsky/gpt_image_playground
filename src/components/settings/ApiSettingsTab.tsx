@@ -1,5 +1,6 @@
 import type { ApiProfile, AppSettings, CustomProviderDefinition, ReasoningEffort } from '../../types'
 import { REASONING_EFFORT_VALUES } from '../../types'
+import { resolveSvgModel } from '../../lib/svgModel'
 import { DEFAULT_SVG_MODEL, getImageModelFamily, isGptImage26PlusModel } from '../../domain/image'
 import { normalizeStreamPartialImages } from '../../lib/defaultApiUrl'
 import { isTauri } from '../../lib/platform'
@@ -418,7 +419,7 @@ export default function ApiSettingsTab({
               onBlur={(e) => updateActiveProfile({ svgModel: e.target.value.trim() || undefined }, true)}
               type="text"
               disabled={activeProfileLocked}
-              placeholder={!features.supportsSvgOptions ? '留空使用接口默认模型' : isResponsesProfile ? '留空使用 Responses 模型' : DEFAULT_SVG_MODEL}
+              placeholder={!features.supportsSvgOptions ? '留空使用接口默认模型' : isResponsesProfile ? '留空使用 Responses 模型' : resolveSvgModel(activeProfile, draft)}
               className="w-full rounded-xl border border-transparent bg-black/[0.04] px-3 py-2.5 text-sm text-gray-700 outline-none transition focus:border-blue-300 dark:bg-white/[0.06] dark:text-gray-200 dark:focus:border-blue-500/50"
             />
             <div data-selectable-text className="mt-1.5 text-xs leading-6 text-gray-500 dark:text-gray-500">
@@ -426,7 +427,7 @@ export default function ApiSettingsTab({
                 ? '输出 SVG 时，图像模型先生成位图，再由文本模型转换为矢量图。'
                 : <>输出 SVG 时，图像模型先生成位图，再由该文本模型编写 SVG，其 token 用量另行计费。{isResponsesProfile
                   ? '留空时不指定 SVG 编写模型，由接口使用 Responses 模型或默认编写模型。'
-                  : <>留空时使用 <code className="rounded bg-gray-100 px-1 py-0.5 dark:bg-white/[0.06]">{DEFAULT_SVG_MODEL}</code>。</>}</>}
+                  : <>留空时优先使用 <strong>Agent 配置中的文本模型</strong>，未启用 Agent 时使用 <code className="rounded bg-gray-100 px-1 py-0.5 dark:bg-white/[0.06]">{DEFAULT_SVG_MODEL}</code>。</>}</>}
             </div>
           </div>
           {features.supportsSvgOptions && (

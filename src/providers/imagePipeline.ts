@@ -6,20 +6,28 @@ import { apiFetch, isTauri } from '../lib/platform'
 import { prependCodexCliSizePrompt } from '../lib/size'
 import { composeMarkupDataUrl, toApiInputImageDataUrl } from '../lib/canvasImage'
 import { isRecord } from '../lib/isRecord'
+import { resolveSvgModel } from '../lib/svgModel'
 
 export { IMAGE_MIME_BY_EXTENSION as MIME_MAP } from '../lib/dataUrl'
 
 type ImageOutputOptions = ReturnType<typeof prepareImageRequest>['output']
 
-export function getSvgOptions(profile: ApiProfile, tool = false) {
-  const model = profile.svgModel?.trim() || (tool ? undefined : DEFAULT_SVG_MODEL)
+export function getSvgOptions(profile: ApiProfile, tool = false, settings?: Partial<AppSettings> | null) {
+  const explicit = profile.svgModel?.trim()
+  // 优先级：手填 → image_generation 工具留空不传（由接口用 Responses 模型）→ fal 内置默认 → 其余回落到 Agent 文本模型
+  const model = explicit
+    || (tool
+      ? undefined
+      : profile.provider === 'fal'
+        ? DEFAULT_SVG_MODEL
+        : resolveSvgModel(profile, settings))
   if (model || profile.svgReasoningEffort) return {
     ...(model ? { model } : {}),
     ...(profile.svgReasoningEffort ? { reasoning: { effort: profile.svgReasoningEffort } } : {}),
   }
 }
 
-export function getGptImageFields(params: TaskParams, profile: ApiProfile, output: ImageOutputOptions, tool = false): Record<string, unknown> {
+export function getGptImageFields(params: TaskParams, profile: ApiProfile, output: ImageOutputOptions, tool = false, settings?: Partial<AppSettings> | null): Record<string, unknown> {
   const fields: Record<string, unknown> = {
     size: output.requestData.size,
     quality: output.choices.quality.value,
@@ -28,7 +36,7 @@ export function getGptImageFields(params: TaskParams, profile: ApiProfile, outpu
     output_compression: params.output_compression ?? undefined,
     complexity: params.complexity !== 'auto' ? params.complexity : undefined,
   }
-  if (params.output_format === 'svg') fields.svg = getSvgOptions(profile, tool)
+  if (params.output_format === 'svg') fields.svg = getSvgOptions(profile, tool, settings)
   if (params.output_format === 'gif') {
     fields.frame_count = params.frame_count
     fields.frame_duration_ms = params.frame_duration_ms
@@ -105,6 +113,26 @@ export function isHttpUrl(value: unknown): value is string {
 
 export function isDataUrl(value: unknown): value is string {
   return typeof value === 'string' && value.startsWith('data:')
+}
+
+/**
+ * 本站图片中转地址。目标 URL 通过请求头 X-Image-URL 传递：
+ * 放在查询串里会被 Nginx 原样透传（不解码），带 & 的签名 URL 会被截断。
+ */
+export function buildSiteImageProxyUrl(): string {
+  return `${window.location.origin}/image-proxy/`
+}
+
+/**
+ * 图片下载的实际请求地址与附加头。
+ * @param viaImageProxy 图片来自本站 API 代理返回时为 true，改走 /image-proxy/ 下载以绕开跨域；
+ *                      本站代理会用管理员配置的真实凭据取图，因此链接过期/防盗链也能取到。
+ */
+export function resolveImageFetchTarget(url: string, viaImageProxy: boolean): { targetUrl: string; headers?: Record<string, string> } {
+  const useProxy = viaImageProxy && isHttpUrl(url)
+  return useProxy
+    ? { targetUrl: buildSiteImageProxyUrl(), headers: { 'X-Image-URL': url } }
+    : { targetUrl: url }
 }
 
 export function normalizeBase64Image(value: string, fallbackMime: string): string {
@@ -213,7 +241,7 @@ export function maybeAppendStreamingHint(message: string, status: number, stream
 }
 
 export async function collectGeneratedImages<T extends { value: string; url?: string; actualParams?: Partial<TaskParams>; revisedPrompt?: string }>(
-  items: T[], mime: string, signal?: AbortSignal, timeoutSeconds = DEFAULT_API_TIMEOUT,
+  items: T[], mime: string, signal?: AbortSignal, timeoutSeconds = DEFAULT_API_TIMEOUT, viaImageProxy = false,
 ) {
   const downloaded: T[] = []
   const images: string[] = []
@@ -223,8 +251,9 @@ export async function collectGeneratedImages<T extends { value: string; url?: st
     if (signal?.aborted) throw signal.reason
     if (isHttpUrl(item.value)) {
       const request = createTimedImageRequest(timeoutSeconds, signal)
+      const { targetUrl, headers } = resolveImageFetchTarget(item.value, viaImageProxy)
       try {
-        const response = await apiFetch(item.value, { cache: 'no-store', signal: request.controller.signal })
+        const response = await apiFetch(targetUrl, { cache: 'no-store', signal: request.controller.signal, headers })
         if (!response.ok) {
           void response.body?.cancel().catch(() => undefined)
           throw new Error(`图片 URL 下载失败：HTTP ${response.status}`)

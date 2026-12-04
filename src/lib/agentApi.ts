@@ -114,10 +114,12 @@ const AGENT_TITLE_INSTRUCTIONS = [
 
 const AGENT_TITLE_MAX_LENGTH = 28
 
-function createHeaders(profile: ApiProfile): Record<string, string> {
+function createHeaders(profile: ApiProfile, apiKind: 'image' | 'text' = 'image'): Record<string, string> {
   return {
     Authorization: `Bearer ${profile.apiKey}`,
     'Content-Type': 'application/json',
+    // 告诉站点代理这条请求该用图像 KEY 还是文本 KEY（未部署代理时该头无副作用）
+    'X-Api-Kind': apiKind,
   }
 }
 
@@ -354,7 +356,7 @@ function parseAgentConversationTitleXml(text: string) {
   return `${chars.slice(0, AGENT_TITLE_MAX_LENGTH - 3).join('')}...`
 }
 
-function createAgentImageReader(mime: string, signal: AbortSignal | undefined, timeout: number) {
+function createAgentImageReader(mime: string, signal: AbortSignal | undefined, timeout: number, viaImageProxy = false) {
   // 流式接口会在工具完成事件和最终响应中重复同一结果。
   const downloads = new Map<string, ReturnType<typeof collectGeneratedImages>>()
   return async (items: ResponsesOutputItem[] = []) => {
@@ -373,7 +375,7 @@ function createAgentImageReader(mime: string, signal: AbortSignal | undefined, t
         images.push({ ...metadata, dataUrl: normalizeBase64Image(value, mime) })
         continue
       }
-      const download = downloads.get(value) ?? collectGeneratedImages([{ value }], mime, signal, timeout)
+      const download = downloads.get(value) ?? collectGeneratedImages([{ value }], mime, signal, timeout, viaImageProxy)
       downloads.set(value, download)
       const { result } = await download
       throwIfAborted(signal)
@@ -628,7 +630,8 @@ export async function callAgentResponsesApi(opts: {
 
     const response = await apiFetch(buildProfileApiUrl(profile, 'responses', proxyConfig, useApiProxy), {
       method: 'POST',
-      headers: createHeaders(profile),
+      // 混合模式下这个 profile 只负责文本（图像由 imageProfile 单独发起）；原生模式下它与图像共用同一 KEY
+      headers: createHeaders(profile, opts.settings.agentApiConfigMode === 'hybrid' ? 'text' : 'image'),
       cache: 'no-store',
       body: JSON.stringify(body),
       signal: controller.signal,
@@ -639,7 +642,7 @@ export async function callAgentResponsesApi(opts: {
       throw new Error(maybeAppendStreamingHint(errorMessage, response.status, profile.streamImages))
     }
 
-    const readImages = createAgentImageReader(mime, signal, profile.timeout)
+    const readImages = createAgentImageReader(mime, signal, profile.timeout, useApiProxy)
     if (profile.streamImages && isEventStreamResponse(response)) {
       return await parseAgentStreamResponse(response, mime, readImages, controller.signal, signal, onTextDelta, onOutputItems, onImageToolStarted, onImagePartialImage, onImageToolCompleted, onImageToolFailed)
     }
@@ -694,7 +697,7 @@ export async function callAgentConversationTitleApi(opts: {
 
     const response = await apiFetch(buildProfileApiUrl(profile, 'responses', proxyConfig, useApiProxy), {
       method: 'POST',
-      headers: createHeaders(profile),
+      headers: createHeaders(profile, 'text'),
       cache: 'no-store',
       body: JSON.stringify(body),
       signal: controller.signal,
@@ -794,7 +797,7 @@ export async function callBatchImageSingle(opts: {
 
     const response = await apiFetch(buildProfileApiUrl(profile, 'responses', proxyConfig, useApiProxy), {
       method: 'POST',
-      headers: createHeaders(profile),
+      headers: createHeaders(profile, 'image'),
       cache: 'no-store',
       body: JSON.stringify(body),
       signal: controller.signal,
@@ -806,7 +809,7 @@ export async function callBatchImageSingle(opts: {
     }
 
     // Handle streaming
-    const readImages = createAgentImageReader(mime, signal, profile.timeout)
+    const readImages = createAgentImageReader(mime, signal, profile.timeout, useApiProxy)
     if (profile.streamImages && isEventStreamResponse(response)) {
       await onImageToolStarted?.()
       let completedImage: AgentApiResultImage | null = null

@@ -11,6 +11,8 @@ import {
   BUILT_IN_PROVIDER_IDS,
   createDefaultDeploymentProfile,
   createDefaultOpenAIProfile,
+  createDefaultTextProfile,
+  hasDefaultTextProfile,
   getCustomProviderDefinition,
   isAgentTextApiProfile,
   normalizeProfileCollection,
@@ -56,8 +58,11 @@ function normalizeProviderOrder(value: unknown, customProviders: CustomProviderD
   return [...ordered, ...providerIds.filter((id) => !ordered.includes(id))]
 }
 
-function normalizeAgentApiConfigMode(value: unknown): AgentApiConfigMode {
-  return value === 'native' || value === 'hybrid' ? value : 'off'
+function normalizeAgentApiConfigMode(
+  value: unknown,
+  fallback: AgentApiConfigMode = hasDefaultTextProfile() ? 'hybrid' : 'off',
+): AgentApiConfigMode {
+  return value === 'native' || value === 'hybrid' || value === 'off' ? value : fallback
 }
 
 export function normalizeSettings(input: Partial<AppSettings> | unknown): AppSettings {
@@ -183,5 +188,8 @@ export function createSettingsForApiProfile(settings: AppSettings, profile: ApiP
 }
 
 export const DEFAULT_SETTINGS: AppSettings = normalizeSettings({
-  profiles: [createDefaultDeploymentProfile()],
+  // 部署端配置了 DEFAULT_TEXT_MODEL 时，额外预置一个「文本」配置，访客开箱即可用 Agent
+  profiles: hasDefaultTextProfile()
+    ? [createDefaultDeploymentProfile(), createDefaultTextProfile()]
+    : [createDefaultDeploymentProfile()],
 })

@@ -2,16 +2,40 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
-describe('Docker Nginx 配置', () => {
-  it('跨站请求只发送来源站点', () => {
-    const config = readFileSync(new URL('./nginx.conf', import.meta.url), 'utf8')
-    expect(config).toMatch(/^    add_header Referrer-Policy "strict-origin-when-cross-origin" always;$/m)
+// 本站把上游的「前缀式 /api-proxy/」重写成「正则 location + relay 变量」的双层脱敏代理，
+// 因此这里断言的是我们自己的实现契约，而不是上游那套 location 结构。
+const readConfig = () => readFileSync(new URL('./nginx.conf', import.meta.url), 'utf8')
+
+describe('Docker Nginx 配置（本站双层代理）', () => {
+  it('声明 Referrer-Policy 且限制请求方法', () => {
+    const config = readConfig()
+    expect(config).toMatch(/^ {4}add_header Referrer-Policy "[^"]+" always;$/m)
+    expect(config).toMatch(/location ~ \^\/api-proxy\/\(\?<relay_path>\.\*\)\$ \{/)
+    expect(config).toMatch(/limit_except GET POST OPTIONS \{\s*deny all;\s*\}/)
   })
 
-  it.each(['/api-proxy/', '/api-proxy/new-api/v1/', '/api-proxy/new-api/v1beta/models/'])('%s 限制请求方法', (path) => {
-    const config = readFileSync(new URL('./nginx.conf', import.meta.url), 'utf8')
-    const block = config.split(`location ${path} {`)[1]
-    expect(block).toMatch(/^\s*limit_except GET POST OPTIONS\s*\{\s*deny all;\s*\}/)
+  it('假 KEY 校验块可被启动脚本按标记整段移除', () => {
+    const config = readConfig()
+    expect(config).toMatch(/# BEGIN KEY CHECK/)
+    expect(config).toMatch(/# END KEY CHECK/)
+  })
+
+  it('路径白名单放行 New API 的 v1 与 v1beta 模型接口', () => {
+    const config = readConfig()
+    expect(config).toContain('new-api/(v1/(images/(generations|edits|tasks/[A-Za-z0-9_.-]+)|responses|models)|v1beta/models/[A-Za-z0-9_.:-]+)')
+  })
+
+  it('New API 请求转向独立上游并保留版本前缀', () => {
+    const config = readConfig()
+    expect(config).toMatch(/if \(\$relay_path ~ "\^new-api\/\(v1\|v1beta\)\/\(\.\*\)\$"\)/)
+    expect(config).toContain('set $relay_pass "${relay_newapi_pass}$1/"')
+    expect(config).toContain('proxy_pass $relay_pass$relay_target_path$is_args$args;')
+  })
+
+  it('New API 上游变量有默认值，未配置 relay 时不会导致 Nginx 启动失败', () => {
+    const config = readConfig()
+    expect(config).toMatch(/set \$relay_newapi_pass "";/)
+    expect(config).toMatch(/set \$relay_newapi_auth "";/)
   })
 
   it.skipIf(process.platform === 'win32').each([

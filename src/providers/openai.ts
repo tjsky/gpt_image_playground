@@ -89,7 +89,7 @@ function createResponsesInput(prompt: string, inputImageDataUrls: string[], allo
   ]
 }
 
-async function parseResponsesImageResults(payload: ResponsesApiResponse, mime: string, signal: AbortSignal | undefined, timeout: number): Promise<CallApiResult> {
+async function parseResponsesImageResults(payload: ResponsesApiResponse, mime: string, signal: AbortSignal | undefined, timeout: number, viaImageProxy = false): Promise<CallApiResult> {
   const output = payload.output
   if (!Array.isArray(output) || !output.length) {
     const err = new Error('接口未返回图片数据')
@@ -109,7 +109,7 @@ async function parseResponsesImageResults(payload: ResponsesApiResponse, mime: s
     throw Object.assign(err, { rawResponsePayload: JSON.stringify(payload, null, 2) })
   }
 
-  const { downloaded, result } = await collectGeneratedImages(items, mime, signal, timeout)
+  const { downloaded, result } = await collectGeneratedImages(items, mime, signal, timeout, viaImageProxy)
   return {
     ...result,
     actualParams: items[0].actualParams,
@@ -118,7 +118,7 @@ async function parseResponsesImageResults(payload: ResponsesApiResponse, mime: s
   }
 }
 
-export async function parseImagesApiResponse(payload: ImageApiResponse, mime: string, signal: AbortSignal | undefined, timeout: number): Promise<CallApiResult> {
+export async function parseImagesApiResponse(payload: ImageApiResponse, mime: string, signal: AbortSignal | undefined, timeout: number, viaImageProxy = false): Promise<CallApiResult> {
   const data = payload.data
   if (!Array.isArray(data) || !data.length) {
     const err = new Error('接口没有返回图片数据，请查看原始响应内容确认服务商实际返回的数据结构。如果使用的是中转或兼容接口，建议创建并使用「自定义服务商」配置。')
@@ -126,7 +126,7 @@ export async function parseImagesApiResponse(payload: ImageApiResponse, mime: st
   }
 
   const actualParams = mergeActualParams(pickActualParams(payload))
-  const items = await collectImageResponseItems(data, mime, signal, timeout, actualParams)
+  const items = await collectImageResponseItems(data, mime, signal, timeout, actualParams, viaImageProxy)
   if (!items.result.images.length && !items.result.remoteOutputs?.length) {
     const err = new Error('接口没有返回可识别的图片数据，请查看原始响应内容确认服务商实际返回的数据结构。如果使用的是中转或兼容接口，建议创建并使用「自定义服务商」配置。')
     throw Object.assign(err, { rawResponsePayload: JSON.stringify(payload, null, 2) })
@@ -140,13 +140,13 @@ export async function parseImagesApiResponse(payload: ImageApiResponse, mime: st
   }
 }
 
-function collectImageResponseItems(data: ImageResponseItem[], mime: string, signal: AbortSignal | undefined, timeout: number, actualParams?: Partial<TaskParams>) {
+function collectImageResponseItems(data: ImageResponseItem[], mime: string, signal: AbortSignal | undefined, timeout: number, actualParams?: Partial<TaskParams>, viaImageProxy = false) {
   const items = data.flatMap((item) => {
     const value = item.b64_json ? normalizeBase64Image(item.b64_json, mime) : item.url
     if (!isDataUrl(value) && !isHttpUrl(value)) return []
     return [{ value, url: item.url, actualParams: mergeActualParams(actualParams, pickActualParams(item)), revisedPrompt: typeof item.revised_prompt === 'string' ? item.revised_prompt : undefined }]
   })
-  return collectGeneratedImages(items, mime, signal, timeout)
+  return collectGeneratedImages(items, mime, signal, timeout, viaImageProxy)
 }
 
 function eventToImageResponseItem(event: Record<string, unknown>): ImageResponseItem {
@@ -195,7 +195,7 @@ async function readImageResultStream(response: Response, opts: ImageStreamOption
 async function parseImagesApiStreamResponse(
   response: Response,
   mime: string,
-  opts: ImageStreamOptions, signal: AbortSignal, timeout: number,
+  opts: ImageStreamOptions, signal: AbortSignal, timeout: number, viaImageProxy = false,
 ): Promise<CallApiResult> {
   const completedItems: ImageResponseItem[] = []
   let resultPayload: ImageApiResponse | null = null
@@ -242,7 +242,7 @@ async function parseImagesApiStreamResponse(
     throw new Error('流式接口未返回最终图片数据')
   }
 
-  const { downloaded, result } = await collectImageResponseItems(completedItems, mime, opts.signal, timeout)
+  const { downloaded, result } = await collectImageResponseItems(completedItems, mime, opts.signal, timeout, undefined, viaImageProxy)
   const count = result.images.length + (result.remoteOutputs?.length ?? 0)
   if (!count) throw new Error('流式接口未返回可用图片数据')
 
@@ -271,7 +271,7 @@ function getResponsesStreamPayload(event: Record<string, unknown>): ResponsesApi
 async function parseResponsesApiStreamResponse(
   response: Response,
   mime: string,
-  opts: ImageStreamOptions, signal: AbortSignal, timeout: number,
+  opts: ImageStreamOptions, signal: AbortSignal, timeout: number, viaImageProxy = false,
 ): Promise<CallApiResult> {
   let completedPayload: ResponsesApiResponse | null = null
   const outputItems: ResponsesOutputItem[] = []
@@ -314,7 +314,7 @@ async function parseResponsesApiStreamResponse(
     const [done] = pending.splice(idx, 1)
     return { ...done, ...item, result: value ? item.result : done.result }
   })
-  const result = await parseResponsesImageResults({ ...payload, output: [...output, ...pending] }, mime, opts.signal, timeout)
+  const result = await parseResponsesImageResults({ ...payload, output: [...output, ...pending] }, mime, opts.signal, timeout, viaImageProxy)
   if (failure) result.failedRequests = [{ requestIndex: result.images.length + (result.remoteOutputs?.length ?? 0), error: failure }]
   return result
 }
@@ -352,7 +352,7 @@ async function callImagesApiSingle(opts: CallApiOptions, profile: ApiProfile, ou
       const formData = new FormData()
       formData.append('model', profile.model)
       formData.append('prompt', prompt)
-      const fields = getGptImageFields(params, profile, output)
+      const fields = getGptImageFields(params, profile, output, false, opts.settings)
       fields.background = output.requestBackground
       // 表单只能传字符串，嵌套的 svg 字段展开为 svg[model]、svg[reasoning][effort]
       const appendField = (key: string, value: unknown) => {
@@ -419,7 +419,7 @@ async function callImagesApiSingle(opts: CallApiOptions, profile: ApiProfile, ou
       const body: Record<string, unknown> = {
         model: profile.model,
         prompt,
-        ...getGptImageFields(params, profile, output),
+        ...getGptImageFields(params, profile, output, false, opts.settings),
         background: output.requestBackground,
       }
       if (params.n > 1) {
@@ -451,13 +451,13 @@ async function callImagesApiSingle(opts: CallApiOptions, profile: ApiProfile, ou
     }
 
     if (profile.streamImages && isEventStreamResponse(response)) {
-      return await parseImagesApiStreamResponse(response, mime, opts, controller.signal, profile.timeout)
+      return await parseImagesApiStreamResponse(response, mime, opts, controller.signal, profile.timeout, useApiProxy)
     }
 
     const payload = await response.json() as ImageApiResponse
     clearTimeout(timeoutId)
     opts.onResultReceived?.()
-    return await parseImagesApiResponse(payload, mime, opts.signal, profile.timeout)
+    return await parseImagesApiResponse(payload, mime, opts.signal, profile.timeout, useApiProxy)
   } finally {
     dispose()
   }
@@ -509,13 +509,13 @@ async function callResponsesImageApiSingle(opts: CallApiOptions, profile: ApiPro
     }
 
     if (profile.streamImages && isEventStreamResponse(response)) {
-      return await parseResponsesApiStreamResponse(response, mime, opts, controller.signal, profile.timeout)
+      return await parseResponsesApiStreamResponse(response, mime, opts, controller.signal, profile.timeout, useApiProxy)
     }
 
     const payload = await response.json() as ResponsesApiResponse
     clearTimeout(timeoutId)
     opts.onResultReceived?.()
-    return await parseResponsesImageResults(payload, mime, opts.signal, profile.timeout)
+    return await parseResponsesImageResults(payload, mime, opts.signal, profile.timeout, useApiProxy)
   } finally {
     dispose()
   }

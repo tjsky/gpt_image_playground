@@ -8,6 +8,7 @@ import { isImportableConfigUrl } from '../lib/importableConfigUrl'
 import { isRecord } from '../lib/isRecord'
 import { isTauri } from '../lib/platform'
 import { isPresetConfigOnlyEnabled, isPresetProfile } from '../lib/presetRegistry'
+import { DEFAULT_IMAGE_MODEL, getPrimaryImageModel, normalizeImageModelList } from '../lib/imageModelNotes'
 import { readRuntimeEnv } from '../lib/runtimeEnv'
 import { getCustomProviderIds, remapStoredProviderIds, normalizeCustomProviderDefinitions, SUB2API_PROVIDER } from './customProviderSchema'
 import { BUILT_IN_PROVIDER_IDS, DEFAULT_FAL_BASE_URL, getNativeImageProvider, getProfileOptions, NATIVE_IMAGE_PROVIDERS } from './providerOptions'
@@ -24,6 +25,11 @@ export const DEFAULT_API_URL_PATCH = isImportableConfigUrl(RAW_DEFAULT_API_URL)
   ? null
   : parseDefaultApiUrl(RAW_DEFAULT_API_URL || (DOCKER_DEPLOYMENT && DEFAULT_OPENAI_API_PROXY ? '' : OPENAI_DEFAULT_BASE_URL))
 const OPENAI_DEFAULTS = !DEFAULT_API_URL_PATCH?.provider || DEFAULT_API_URL_PATCH.provider === 'openai' ? DEFAULT_API_URL_PATCH : null
+// 前端展示用的「假 KEY」：只用于 Nginx 侧校验站点代理，泄露也无价值；真实 KEY 只在容器内
+const DEFAULT_API_KEY = readRuntimeEnv(import.meta.env?.VITE_DEFAULT_API_KEY)
+// 预置的文本配置（Agent 文本模型）；留空表示不预置，Agent 由用户自行配置
+const DEFAULT_TEXT_MODEL = readRuntimeEnv(import.meta.env?.VITE_DEFAULT_TEXT_MODEL)
+const DEFAULT_TEXT_MODEL_NAME = readRuntimeEnv(import.meta.env?.VITE_DEFAULT_TEXT_MODEL_NAME)
 export const DEFAULT_BASE_URL = OPENAI_DEFAULTS?.baseUrl ?? (DEFAULT_API_URL_PATCH ? OPENAI_DEFAULT_BASE_URL : '')
 export { DEFAULT_IMAGES_MODEL } from '../domain/image/modelCatalog'
 export const DEFAULT_RESPONSES_MODEL = 'gpt-6.2-sol'
@@ -37,6 +43,10 @@ export const DEFAULT_FAL_MODEL_LIST = [
 ].join(', ')
 export const DEFAULT_OPENAI_PROFILE_ID = 'default-openai'
 export const DEFAULT_API_TIMEOUT = 600
+/** 新建 / 重置为默认配置时使用的生图模型：部署端可覆盖，留空用内置默认；可用逗号分隔多个 */
+export const DEFAULT_PROFILE_IMAGE_MODEL = normalizeImageModelList(DEFAULT_IMAGE_MODEL) || DEFAULT_IMAGES_MODEL
+/** Responses 的 image_generation 工具只能填单个模型，取默认列表的第一项 */
+export const DEFAULT_PROFILE_IMAGE_TOOL_MODEL = getPrimaryImageModel(DEFAULT_PROFILE_IMAGE_MODEL) || DEFAULT_IMAGES_MODEL
 
 export function getDefaultModelForMode(mode: ApiMode) {
   return mode === 'responses' ? DEFAULT_RESPONSES_MODEL : DEFAULT_IMAGES_MODEL
@@ -74,9 +84,9 @@ export function createDefaultOpenAIProfile(overrides: Partial<ApiProfile> = {}):
     name: OPENAI_DEFAULTS?.name ?? '默认',
     provider: 'openai',
     baseUrl: DEFAULT_BASE_URL,
-    apiKey: '',
-    model: OPENAI_DEFAULTS?.model ?? getDefaultModelForMode(apiMode),
-    imageGenerationModel: OPENAI_DEFAULTS?.imageGenerationModel ?? DEFAULT_IMAGES_MODEL,
+    apiKey: DEFAULT_API_KEY,
+    model: OPENAI_DEFAULTS?.model ?? (apiMode === 'responses' ? DEFAULT_RESPONSES_MODEL : DEFAULT_PROFILE_IMAGE_MODEL),
+    imageGenerationModel: OPENAI_DEFAULTS?.imageGenerationModel ?? DEFAULT_PROFILE_IMAGE_TOOL_MODEL,
     timeout: OPENAI_DEFAULTS?.timeout ?? DEFAULT_API_TIMEOUT,
     svgModel: OPENAI_DEFAULTS?.svgModel,
     svgReasoningEffort: OPENAI_DEFAULTS?.svgReasoningEffort,
@@ -94,10 +104,31 @@ export function createDefaultOpenAIProfile(overrides: Partial<ApiProfile> = {}):
 
 export function createDefaultDeploymentProfile(): ApiProfile {
   if (!DEFAULT_API_URL_PATCH?.provider || DEFAULT_API_URL_PATCH.provider === 'openai') {
-    return createDefaultOpenAIProfile({ apiKey: DEFAULT_API_URL_PATCH?.apiKey ?? '' })
+    return createDefaultOpenAIProfile({ apiKey: DEFAULT_API_URL_PATCH?.apiKey ?? DEFAULT_API_KEY })
   }
   return normalizeApiProfile({
     id: DEFAULT_OPENAI_PROFILE_ID, name: '默认', imageGenerationModel: DEFAULT_IMAGES_MODEL, ...DEFAULT_API_URL_PATCH,
+  })
+}
+
+export const DEFAULT_TEXT_PROFILE_ID = 'default-text'
+
+/** 预置文本配置是否存在（由 DEFAULT_TEXT_MODEL 决定） */
+export function hasDefaultTextProfile(): boolean {
+  return Boolean(DEFAULT_TEXT_MODEL)
+}
+
+/**
+ * 预置的「文本」配置：与默认生图配置共用同一个假 KEY 与本站代理，
+ * 仅 model 与 apiMode 不同。站点代理按请求头 X-Api-Kind: text 决定用哪套真实 KEY。
+ */
+export function createDefaultTextProfile(overrides: Partial<ApiProfile> = {}): ApiProfile {
+  return createDefaultOpenAIProfile({
+    id: DEFAULT_TEXT_PROFILE_ID,
+    name: DEFAULT_TEXT_MODEL_NAME || '默认（文本）',
+    model: DEFAULT_TEXT_MODEL,
+    apiMode: 'responses',
+    ...overrides,
   })
 }
 
@@ -310,7 +341,7 @@ export function normalizeApiProfile(
     description: typeof record.description === 'string' && record.description.trim() ? record.description : undefined,
     provider,
     baseUrl: provider === 'fal' ? rawBaseUrl.trim().replace(/\/+$/, '') : rawBaseUrl,
-    apiKey: typeof record.apiKey === 'string' ? record.apiKey : '',
+    apiKey: typeof record.apiKey === 'string' ? record.apiKey : DEFAULT_API_KEY,
     model: (typeof record.model === 'string' && normalizeModelList(record.model)) || defaults.model,
     selectedModel: typeof record.selectedModel === 'string' && record.selectedModel.trim() ? record.selectedModel.trim() : undefined,
     showInModelList: record.showInModelList === true ? true : undefined,
@@ -341,7 +372,7 @@ export function normalizeProfileCollection(input: unknown) {
   const legacyApiMode: ApiMode = record.apiMode === 'responses' ? 'responses' : 'images'
   const legacyProfile = normalizeApiProfile({
     baseUrl: typeof record.baseUrl === 'string' ? record.baseUrl : DEFAULT_BASE_URL,
-    apiKey: typeof record.apiKey === 'string' ? record.apiKey : '',
+    apiKey: typeof record.apiKey === 'string' ? record.apiKey : DEFAULT_API_KEY,
     model: record.model,
     imageGenerationModel: record.imageGenerationModel,
     timeout: typeof record.timeout === 'number' && Number.isFinite(record.timeout) ? record.timeout : DEFAULT_API_TIMEOUT,
@@ -472,7 +503,7 @@ export function validateApiProfile(profile: ApiProfile): string | null {
 }
 
 export function isDefaultOpenAIProfile(profile: ApiProfile): boolean {
-  if (profile.id !== DEFAULT_OPENAI_PROFILE_ID || profile.apiKey || profile.isDefault || profile.provider !== 'openai') return false
+  if (profile.id !== DEFAULT_OPENAI_PROFILE_ID || profile.apiKey !== DEFAULT_API_KEY || profile.isDefault || profile.provider !== 'openai') return false
   return getApiProfileContentKey(profile) === getApiProfileContentKey(normalizeApiProfile(createDefaultOpenAIProfile()))
 }
 
@@ -517,7 +548,7 @@ export function getApiProfileContentKey(profile: ApiProfile): string {
 }
 
 export function isPristineNewOpenAIProfile(profile: ApiProfile): boolean {
-  if (profile.apiKey || profile.isDefault || profile.provider !== 'openai') return false
+  if (profile.apiKey !== DEFAULT_API_KEY || profile.isDefault || profile.provider !== 'openai') return false
   const initial = normalizeApiProfile(createDefaultOpenAIProfile({ id: profile.id, name: '新配置' }))
   return getApiProfileContentKey(profile) === getApiProfileContentKey(initial)
 }
