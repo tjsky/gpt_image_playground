@@ -20,9 +20,9 @@ describe('Docker Nginx 配置（本站双层代理）', () => {
     expect(config).toMatch(/# END KEY CHECK/)
   })
 
-  it('路径白名单放行 New API 的 v1 与 v1beta 模型接口', () => {
+  it('路径白名单放行 New API 的 v1 与 v1beta 模型接口（含模型列表）', () => {
     const config = readConfig()
-    expect(config).toContain('new-api/(v1/(images/(generations|edits|tasks/[A-Za-z0-9_.-]+)|responses|models)|v1beta/models/[A-Za-z0-9_.:-]+)')
+    expect(config).toContain('new-api/(v1/(images/(generations|edits|tasks/[A-Za-z0-9_.-]+)|responses|models)|v1beta/models(/[A-Za-z0-9_.:-]+)?)')
   })
 
   it('New API 请求转向独立上游并保留版本前缀', () => {
