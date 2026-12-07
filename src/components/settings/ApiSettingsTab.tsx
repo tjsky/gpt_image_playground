@@ -246,13 +246,16 @@ export default function ApiSettingsTab({
           value={activeProfile.apiKey}
           onChange={(e) => updateActiveProfile({ apiKey: e.target.value })}
           onBlur={(e) => updateActiveProfile({ apiKey: e.target.value }, true)}
-          placeholder={defaults.apiKeyPlaceholder ?? 'sk-...'}
+          disabled={proxy.locked}
+          placeholder={proxy.locked ? '由本站统一提供，无需填写' : (defaults.apiKeyPlaceholder ?? 'sk-...')}
           showLabel="显示 API Key"
           hideLabel="隐藏 API Key"
           className={SETTING_INPUT_CLASS}
         />
         <div data-selectable-text className="mt-1.5 text-xs leading-relaxed text-fg-muted">
-          支持通过链接参数导入：<code className="bg-fill px-1 py-0.5 rounded">?apiKey=</code>
+          {proxy.locked
+            ? '本站已锁定 API 代理，请求统一由服务器转发，API Key 由部署端提供，无需也无法在此修改。'
+            : <>支持通过链接参数导入：<code className="bg-fill px-1 py-0.5 rounded">?apiKey=</code></>}
         </div>
       </div>
 

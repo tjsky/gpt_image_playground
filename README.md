@@ -93,7 +93,11 @@ services:
       DEFAULT_API_URL: https://api.example.com/v1   # 前端可见的假地址
       DEFAULT_API_KEY: sk-fake-please-change        # 前端可见的假 KEY
       ENABLE_API_PROXY: "true"
-      LOCK_API_PROXY: "false"
+      # 统一使用本站 KEY：强制走代理、只显示预置配置、参数跟随部署端
+      LOCK_API_PROXY: "true"
+      SHOW_PRESET_CONFIG_ONLY: "true"
+      LOCK_PRESET_CONFIG_PARAMS: "true"
+      PREVENT_PRESET_CONFIG_DELETION: "true"
     volumes:
       - ./relay:/etc/nginx/relay:ro
 ```
@@ -119,7 +123,8 @@ services:
 
 - 访客使用默认配置时，前端把请求发到同源 `/api-proxy/...`；Nginx 校验 `Authorization` 是否等于假 KEY，再改写成真实 KEY 转发到真实上游。
 - 分流靠请求头 `X-Api-Kind`：Agent 的文本请求带 `text`，生图请求不带（默认图像）。这个头由前端自动加，访客无需感知。
-- 访客新建配置填自己的 API 地址与 KEY 时，请求不经本站代理，直连自己的服务商（因此 `LOCK_API_PROXY` 应保持 `false`）。
+- **统一 KEY 模式（推荐自建站点）**：`LOCK_API_PROXY=true` + `SHOW_PRESET_CONFIG_ONLY=true` + `LOCK_PRESET_CONFIG_PARAMS=true`。此时所有支持代理的请求强制走 `/api-proxy/`，Nginx 用容器内的真 KEY 覆盖客户端带来的 KEY，访客自己填的地址与 KEY 一律无效（填了会被假 KEY 校验 401 拦下），且预置参数每次加载都会回写。
+- 若希望访客能用自己的服务商，把上述三个开关关掉即可：此时新建配置的请求直连访客自己的上游。
 - 真实上游与真实 KEY 只存在于容器环境变量或挂载的 `relay/api-target.conf`，**不会进入 JS 产物**。
 
 ### 两种 KEY 配置
@@ -216,7 +221,10 @@ Docker 部署时用去掉 `VITE_` 前缀的同名变量，容器启动时读取�
 | `TEXT_API_URL` / `TEXT_API_KEY` | 真实文本上游地址与 KEY；留空则文本请求复用生图上游 |
 | `IMAGE_PROXY_ALLOW_HOSTS` | 图片代理域名白名单，逗号分隔，如 `cdn.example.com,files.example.com` |
 | `ENABLE_API_PROXY` | `true` 开启 `/api-proxy/`，默认 `false` |
-| `LOCK_API_PROXY` | `true` 强制开启代理、用户无法关闭，默认 `false` |
+| `LOCK_API_PROXY` | `true` 强制开启代理、用户无法关闭，且 API Key 由预置值接管，默认 `false` |
+| `SHOW_PRESET_CONFIG_ONLY` | `true` 只展示预置配置：禁止切换服务商、新增/编辑/删除配置，默认 `false` |
+| `LOCK_PRESET_CONFIG_PARAMS` | `true` 每次加载用预置值覆盖地址/模型/代理开关等参数（保留模型选择），默认 `false` |
+| `PREVENT_PRESET_CONFIG_DELETION` | `true` 禁止删除预置配置，默认 `false` |
 | `HOST` / `PORT` | Nginx 监听地址与端口，默认 `0.0.0.0:80` |
 
 > **New API 服务商（v0.9.9 起）**：前端走 `/api-proxy/new-api/v1/...` 与 `/api-proxy/new-api/v1beta/models/...`，白名单已单独放行。

@@ -2,6 +2,7 @@ import type { AppSettings } from '../types'
 import { isAgentTextApiProfile } from '../providers/profileConfig'
 import { getPresetAgentSettings } from '../providers/presetMerge'
 import { normalizeSettings } from '../store/settingsSchema'
+import { isApiProxyLocked } from './devProxy'
 import { getDefaultPresetProfileId, getPresetConfig, getPresetProfileIds, isPresetConfigDeletionPrevented, isPresetConfigOnlyEnabled, isPresetConfigParamsLocked } from './presetRegistry'
 
 export * from './presetRegistry'
@@ -12,6 +13,9 @@ export function enforcePresetConfigPolicy(
 ): AppSettings {
   const presetConfigOnly = isPresetConfigOnlyEnabled()
   const paramsLocked = isPresetConfigParamsLocked()
+  // 站点代理锁定时 API Key 由部署端统一提供：真实 KEY 只在容器内，前端这把只是过网关的假 KEY，
+  // 用户自己填的 KEY 会被 Nginx 直接 401，所以这里强制回写预置值，避免换 KEY 后老用户全部失效
+  const apiKeyManaged = isApiProxyLocked()
   const preset = getPresetConfig()
   if (!preset?.profiles.length) return settings
   const { profiles: presetProfiles, customProviders: presetProviders, agent: presetAgent } = preset
@@ -27,7 +31,7 @@ export function enforcePresetConfigPolicy(
     const restorePreset = paramsLocked || (presetConfigOnly && preset.provider !== profile.provider)
     return {
       ...(restorePreset ? preset : profile),
-      apiKey: profile.apiKey,
+      apiKey: apiKeyManaged && preset.apiKey.trim() ? preset.apiKey : profile.apiKey,
       selectedModel: profile.selectedModel,
       isDefault: profile.id === defaultPresetProfileId ? true : undefined,
     }

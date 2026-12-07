@@ -1172,7 +1172,7 @@ describe('data import', () => {
     }
   })
 
-  it('强制代理且锁定预置时拒绝直连备份并允许导回同目标备份', async () => {
+  it('强制代理且锁定预置时拒绝直连备份，导回同目标备份但不覆盖部署端 KEY', async () => {
     vi.stubEnv('VITE_LOCK_PRESET_CONFIG_PARAMS', 'true')
     vi.stubEnv('VITE_API_PROXY_AVAILABLE', 'true')
     vi.stubEnv('VITE_API_PROXY_LOCKED', 'true')
@@ -1198,7 +1198,9 @@ describe('data import', () => {
         tasks: [], imageFiles: {},
       })
       expect(await importData(own, { importConfig: true, importTasks: false })).toBe(true)
-      expect(useStore.getState().settings.profiles[0].apiKey).toBe('restored-key')
+      // 锁定站点代理时 API Key 由部署端统一提供：备份里的 Key 不写回，
+      // 否则换成备份里的假 KEY 会被 Nginx 的假 KEY 校验直接 401
+      expect(useStore.getState().settings.profiles[0].apiKey).toBe('local-key')
     } finally {
       vi.unstubAllEnvs()
       vi.resetModules()

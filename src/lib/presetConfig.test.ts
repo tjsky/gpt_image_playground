@@ -109,6 +109,19 @@ describe('preset config policy', () => {
     }])
   })
 
+  it.each([true, false])('锁定站点代理时 API Key 强制取预置值，未锁定时保留用户输入 %s', async (locked) => {
+    vi.stubEnv('VITE_API_PROXY_AVAILABLE', 'true')
+    vi.stubEnv('VITE_API_PROXY_LOCKED', String(locked))
+    const { normalizeSettings } = await import('../providers')
+    const policy = await import('./presetConfig')
+    const local = normalizeSettings({ profiles: [{ id: 'preset', provider: 'openai', model: 'gpt-image-2', apiKey: 'user-key' }] })
+    const [preset] = normalizeSettings({ profiles: [{ id: 'preset', provider: 'openai', model: 'gpt-image-2', apiKey: 'site-key' }] }).profiles
+    policy.setPresetConfig({ customProviders: [], profiles: [preset] })
+
+    const enforced = policy.enforcePresetConfigPolicy(local)
+    expect(enforced.profiles[0].apiKey).toBe(locked ? 'site-key' : 'user-key')
+  })
+
   it('allows removed presets to stay deleted by default', async () => {
     const { createDefaultFalProfile, createDefaultOpenAIProfile, normalizeSettings } = await import('../providers')
     const policy = await import('./presetConfig')
