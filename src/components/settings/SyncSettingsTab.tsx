@@ -209,6 +209,11 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
           <h4 className="text-sm font-bold text-fg">存储服务</h4>
         </div>
 
+        <div className="flex items-start gap-2 text-xs leading-6 text-tone-amber">
+          <InfoCircleIcon className="mt-1 h-3.5 w-3.5 shrink-0" />
+          <span data-selectable-text>请每人使用独立的存储路径；与他人共用同一路径会导致任务与图片互相可见。</span>
+        </div>
+
         <SettingRow
           label="存储协议"
           control={(
