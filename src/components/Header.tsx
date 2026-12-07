@@ -22,9 +22,9 @@ type BeforeInstallPromptEvent = Event & {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>
 }
 
-// 客户端目前只有 Windows 版，只向网页版的 Windows 用户显示下载入口
-const SHOW_CLIENT_DOWNLOAD = !isTauri
-  && detectOs(navigator.userAgent, (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform, navigator.maxTouchPoints) === 'windows'
+// 本站不发布桌面客户端：保持 false，让所有网页环境回落到「安装为应用」（PWA）入口，
+// 避免指向空的 Releases 页面形成死链
+const SHOW_CLIENT_DOWNLOAD = false
 
 function isInstalledPwa() {
   const nav = window.navigator as Navigator & { standalone?: boolean }
