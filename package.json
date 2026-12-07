@@ -1,7 +1,7 @@
 {
   "name": "gpt-image-playground",
   "private": true,
-  "version": "0.9.9-tjsky.1",
+  "version": "0.9.10-tjsky.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
