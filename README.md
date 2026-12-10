@@ -43,6 +43,7 @@
 - **批量与迭代**：支持单次多图生成；一键将满意结果转为参考图，无缝开启下一轮修改。
 - **多提示词批量提交**：在习惯配置中开启后，可一次粘贴多条提示词（以两个空行分隔），共用参考图和参数；支持排队或并发（默认上限 10），可随时查看进度或停止。
 - **流式生成预览**：`Images API` 与 `Responses API` 模式均支持流式接收中间步骤图像，缓解连接超时问题。
+- **Google 流式与 Gemini 3（Nano Banana 3）**：Google 原生接口同样支持流式预览；Gemini 3 系列图像模型（Nano Banana 3）按模型能力自动适配参数与返回格式。
 - **透明背景**：画廊模式下选择 PNG、WebP、SVG 或 GIF 后可开启，可按配置选择 API 原生或本地后处理。接口返回「不支持透明背景」类错误时会提示切换为本地后处理；本地后处理要求模型输出纯绿或纯洋红背景，主体边缘复杂时可能残留。
 
 ### 🤖 Agent 多轮对话
@@ -161,6 +162,11 @@ IMAGE_MODEL_NOTES: gpt-image-2.6-sunburst=顶级模型;gpt-image-2.6-flare=正�
 - 注释**只出现在展开的模型下拉里**（如 `gpt-image-2.6-flare （正常模型，适合日常使用）`）；选中后输入栏只显示纯模型 ID，避免底部输入框被撑长。
 - 下拉选中的值始终是纯模型 ID，注释不会发给接口；一个配置里的每个模型各自匹配注释。
 
+### 默认字体
+
+- `DEFAULT_UI_FONT` / `DEFAULT_MONO_FONT`：默认界面字体 / 代码字体，可选 `builtin`（内置，默认）、`system`（系统字体）或本机字体名。
+- `BUILTIN_FONT_SOURCE`：内置字体来源，`cdn`（默认，公共 CDN）或 `local`（镜像内的 [`fonts/`](fonts) 目录）。
+
 ### 管理中转站（挂载配置文件，reload 生效）
 
 1. 复制 [`deploy/relay/api-target.conf.example`](deploy/relay/api-target.conf.example) 为 `relay/api-target.conf`，按注释填 `$relay_image_*` / `$relay_text_*` 四行（`chmod 600`，不要提交到 git）。
@@ -232,16 +238,276 @@ Docker 部署时用去掉 `VITE_` 前缀的同名变量，容器启动时读取�
 > 手动挂载 relay 文件时补 `$relay_newapi_pass` / `$relay_newapi_auth` 两行即可（见 [`deploy/relay/api-target.conf.example`](deploy/relay/api-target.conf.example)）。
 > 「获取模型列表」走 GET `/models`，也在白名单内。
 
-### 前端预置
+<a id="preset-config"></a>
+## 📋 预置配置
 
-| 变量 | 说明 |
-|------|------|
-| `DEFAULT_IMAGE_MODEL` | 新建配置的默认生图模型，可用 `;` 分隔多个（默认选第一个），留空用内置 `gpt-image-2.6-sunburst` |
-| `IMAGE_MODEL_NOTES` | 模型注释，格式 `模型名=注释;模型名=注释`，模型名不区分大小写 |
-| `DEFAULT_TEXT_MODEL` | 预置文本配置的模型名（如 `deepseek-flash`），设置后新访客开箱即用 Agent |
-| `DEFAULT_TEXT_MODEL_NAME` | 预置文本配置的显示名，默认「默认（文本）」 |
-| `DEFAULT_UI_FONT` / `DEFAULT_MONO_FONT` | 默认界面字体 / 代码字体：`builtin`（内置，默认）、`system`（系统字体）或本机字体名 |
-| `BUILTIN_FONT_SOURCE` | 内置字体来源：`cdn`（默认，公共 CDN）或 `local`（镜像内的 [`fonts/`](fonts) 目录） |
+`VITE_DEFAULT_API_URL` 支持三种写法。
+
+**1. API 地址**
+
+```dotenv
+VITE_DEFAULT_API_URL=https://api.openai.com/v1
+```
+
+适合只提供一个配置的部署：
+
+- 自动创建 ID 为 `default-openai` 的 OpenAI 兼容预置配置，模型、超时等使用应用默认值。
+- 地址末尾带 `/` 时直接拼接接口，不补 `/v1`。
+- 之后改用 JSON 或导入链接时，把 `id` 设为 `default-openai` 即可继续更新这个配置。
+
+**2. API 地址 + 查询参数**
+
+```dotenv
+VITE_DEFAULT_API_URL=https://api.openai.com/v1?model=gpt-image-2.6-sunburst&apiMode=images
+```
+
+在地址后追加参数，预填 Key、模型等字段。可用参数与下文 [URL 传参快速填充](#url-quick-fill) 相同（`profileId` 除外）。
+
+**3. 完整 JSON**
+
+需要预置多个配置、自定义供应商或 Agent 时，按下文 JSON 格式编写，再用以下任一方式提供：
+
+- **仓库内或本地文件（推荐）**：填写相对项目根目录的路径，如 `./gpt-image-config.example.json`。Docker 中填写容器内路径，宿主机文件需挂载到容器内。
+- **远程文件**：填写以 `.json` 结尾的 HTTP／HTTPS 地址，只需部署服务器能访问（可位于内网），用户浏览器不必能访问。
+- **导入链接**：在 [Vercel 在线体验](https://gpt-image-playground.cooksleep.dev) 或 [GitHub Pages 在线体验](https://cooksleep.github.io/gpt_image_playground) 中配置好后，复制配置的导入链接（不勾选“New API 变量配置”）。链接只包含当前选中的配置及其关联的自定义供应商。
+
+```dotenv
+VITE_DEFAULT_API_URL=./gpt-image-config.example.json
+VITE_DEFAULT_API_URL=https://example.com/gpt-image-config.json
+VITE_DEFAULT_API_URL=https://你的域名?settings=%7B%22profiles%22%3A%5B...%5D%7D
+```
+
+本地文件、远程 JSON 和 `?settings=` 链接在构建、开发服务器启动或容器启动时校验并内嵌。自定义供应商 ID 必须唯一，且不能使用内置供应商 ID。配置或 Agent 引用无效时，部署会停止并提示原因。
+
+**重新部署时**
+
+- **参数更新**：API 地址、模型、超时等与上次部署快照比较。部署值变化时覆盖一次本地值，之后保留用户修改，直到部署值再次变化。
+- **API Key**：始终由用户在本地管理，重新部署不覆盖。
+- **排序与删除**：预置配置可拖动；预置配置和预置供应商均可删除，删除后重新部署不会恢复。需要锁定参数或禁止删除时，使用上文的限制变量。
+- **下线预置清理**：部署端移除某个预置后，若用户未修改过且无历史任务引用，自动从本地删除；否则转为普通配置保留。
+- **失效供应商清理**：随预置引入的自定义供应商不再被任何配置使用、且从未被用户修改时，自动清理。
+
+<a id="preset-config-json"></a>
+### JSON 格式
+
+顶层字段：
+
+- **`profiles`**（数组）：预置的 API 配置列表，每项对应用户配置列表中的一个配置。
+- **`customProviders`**（可选数组）：配置非标准 API 的请求参数、任务查询和结果读取方式，见 [自定义供应商](#custom-provider-config)。只使用内置供应商时可省略。
+- **`agent`**（可选对象）：Agent 的独立 API 模式及文本、图像配置选择，见下方示例。
+
+`profiles` 中每项的字段：
+
+| 字段 | 必填 | 说明 |
+|------|------|------|
+| `id` | 定向更新时填写 | 配置标识，见表下说明。 |
+| `isDefault` | 否 | 有多个配置时为默认项设置 `true`（只能有一个），新用户首次使用时自动选中；只有一个配置时不填。 |
+| `description` | 否 | 配置说明，支持 Markdown，显示在“当前配置”下方的说明卡片中。 |
+| `showInModelList` | 否 | 在输入框模型列表中展示此配置及其模型，默认 `false`。当前配置的模型始终可见。 |
+| `name` | 是 | 配置名称。 |
+| `provider` | 是 | `"openai"`（OpenAI 兼容）、`"google"`（Google）、`"xai"`（xAI）、`"bytedance"`（字节跳动）、`"new-api"`（New API，New API 渠道优先使用）、`"sb2api-async"`（sub2api 异步）、`"fal"`（fal.ai），或 `customProviders` 中的供应商 ID。 |
+| `baseUrl` | 是 | API 基础地址，末尾 `/` 的规则见表下说明；fal.ai 可留空。 |
+| `apiProxy` | 否 | 网页版是否使用部署端 API 代理，默认 `false`。桌面端和 CLI 忽略此开关。 |
+| `apiKey` | 否 | API Key。建议省略，由用户自行填写。 |
+| `apiMode` | 否 | `"images"` 或 `"responses"`，默认 `"images"`。 |
+| `model` | 是 | 模型 ID。多个模型以逗号分隔，默认使用第一个，用户可在首页切换。 |
+| `reasoningEffort` | 否 | 文本模型推理强度：`none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`。省略时使用模型默认值。 |
+| `imageGenerationModel` | 否 | Responses API 的 `image_generation` 工具模型，可填任意该接口支持的图像模型，如 `gpt-image-2.6-sunburst`、`gpt-image-2.6-flare`；留空时不发送，使用 API 默认值。 |
+| `svgModel` | 否 | SVG 编写模型。OpenAI 兼容和 New API 的 Images API 留空使用 `gpt-6.2-sol`；Responses API 留空不指定，由接口使用外层 Responses 模型或默认编写模型；fal.ai 留空使用接口默认模型；原生支持 SVG 的模型无需填写。 |
+| `svgReasoningEffort` | 否 | SVG 编写模型的推理强度：`none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`。省略时使用编写模型自身默认值，fal.ai 不适用。 |
+| `streamImages` | 否 | 流式传输开关，适用于 OpenAI 兼容、New API 与 Google；Google 及 OpenAI 兼容／New API 的 Responses 模式默认开启，其余默认关闭。 |
+| `transparentBackgroundMethod` | 否 | 透明背景实现方式：`"api"`（API 原生）或 `"local"`（本地后处理），默认值见表下说明。 |
+| `responseFormatB64Json` | 否 | 是否要求返回 Base64 图片数据。省略时，仅网页版对 `x.ai`、`volces.com`、`bytepluses.com` 及其子域名默认开启；客户端及网页其他域名默认关闭。显式设置 `true` 或 `false` 后不随地址变化。 |
+| `timeout` | 否 | 请求超时秒数，默认 600。 |
+
+补充说明：
+
+- **`id`**：之后的链接（查询参数 `profileId`、`settings` 链接）或预置 JSON 携带相同 ID 时，直接更新该配置而非新建。应用内普通分享链接会省略此字段。
+- **`baseUrl`**：未以 `/` 结尾时按 OpenAI 规则补齐 `/v1`（Google 补齐 `/v1beta`，字节跳动补齐 `/v3`）；以 `/` 结尾时直接基于该地址请求。New API 填站点地址（末尾 `/v1`、`/v1beta` 等后缀会自动去除）。
+- **`transparentBackgroundMethod` 默认值**：OpenAI 兼容、字节跳动和 fal.ai 为 `"api"`，xAI 为 `"local"`，Google 和 New API 按模型自动选择；自定义供应商的生成和编辑请求都映射了 `$params.background` 时为 `"api"`，否则为 `"local"`。
+
+### 示例：仅 OpenAI 兼容
+
+```json
+{
+  "profiles": [
+    {
+      "id": "my-openai",
+      "description": "使用前请阅读 [接口说明](https://example.com/docs)。",
+      "name": "我的 OpenAI 配置",
+      "provider": "openai",
+      "baseUrl": "https://api.openai.com/v1",
+      "model": "gpt-image-2.6-sunburst"
+    }
+  ]
+}
+```
+
+### 示例：New API（单配置多模型）
+
+New API 渠道优先使用内置的 `"new-api"` 服务商，单个配置即可按各模型原生接口调用多种模型：
+
+```json
+{
+  "profiles": [
+    {
+      "id": "example-new-api",
+      "name": "New API",
+      "provider": "new-api",
+      "baseUrl": "https://newapi.example.com",
+      "model": "gpt-image-2.6-sunburst, gemini-nano-banana-3, grok-imagine-image-2.0, doubao-seedream-5-5-261028"
+    }
+  ]
+}
+```
+
+- 在 New API 中通过 xAI 渠道调用 Grok 图像模型时，需在该渠道开启「请求体透传」，否则参考图、比例、分辨率和质量字段会被渠道转换过滤。
+
+### 示例：OpenAI 兼容、Google 和 xAI 多配置
+
+```json
+{
+  "profiles": [
+    {
+      "id": "example-openai",
+      "isDefault": true,
+      "showInModelList": false,
+      "name": "OpenAI 兼容",
+      "provider": "openai",
+      "baseUrl": "https://api.openai.com/v1",
+      "model": "gpt-image-2.6-sunburst"
+    },
+    {
+      "id": "example-google",
+      "showInModelList": false,
+      "name": "Google",
+      "provider": "google",
+      "baseUrl": "https://generativelanguage.googleapis.com/v1beta",
+      "model": "gemini-nano-banana-3"
+    },
+    {
+      "id": "example-xai",
+      "showInModelList": false,
+      "name": "xAI",
+      "provider": "xai",
+      "baseUrl": "https://api.x.ai/v1",
+      "model": "grok-imagine-image-2.0"
+    }
+  ]
+}
+```
+
+### 示例：预置 Agent 配置
+
+`agent.apiConfigMode` 决定 Agent 是否使用独立的 API 配置：
+
+- **`off`**：沿用当前 API 配置。
+- **`native`**：文本模型通过 Responses API 调用 `image_generation` 工具生成图片。
+- **`hybrid`**：文本模型调用自定义工具，再由图像模型生成图片，适用于非原生图像接口或希望拆分文本与图像配置的情况。
+
+```json
+{
+  "profiles": [
+    {
+      "id": "default-openai",
+      "isDefault": true,
+      "name": "图像配置",
+      "provider": "openai",
+      "baseUrl": "https://api.example.com/v1",
+      "apiMode": "images",
+      "model": "image-model"
+    },
+    {
+      "id": "default-openai-agent",
+      "name": "文本配置",
+      "provider": "openai",
+      "baseUrl": "https://api.example.com/v1",
+      "apiMode": "responses",
+      "model": "text-model"
+    }
+  ],
+  "agent": {
+    "apiConfigMode": "hybrid",
+    "textProfileId": "default-openai-agent",
+    "imageProfileId": "default-openai"
+  }
+}
+```
+
+- `textProfileId` 和 `imageProfileId` 引用 `profiles` 中的 ID。
+- 文本配置在 `native` 模式下须使用 Responses API 配置；在 `hybrid` 模式下可使用 Responses API、Google 或 New API 的文本模型配置。图像配置可使用任意支持的供应商。
+- `agent` 及其三个字段都可省略，随部署更新和锁定的规则与预置配置相同。
+
+---
+
+<a id="custom-provider-config"></a>
+## 🔌 自定义供应商
+
+支持接入非标准的图像生成接口，包括同步请求和异步任务。每个模型都可按输出格式、参考图数量或其他已选参数，设置哪些参数可用、哪些必填，以及允许的取值和范围。可以通过以下两种方式让 AI 根据提示词和第三方 API 文档生成配置：
+
+- **作为用户在网页/应用中添加**：进入 **「设置 → API 配置 → 供应商类型 → 创建自定义供应商」**，点击“复制生成提示词”，将提示词和 API 文档发给 AI；复制返回的 JSON，再回到网页或应用点击“从剪贴板粘贴并导入”。
+- **作为部署者配置预置供应商**：将 [文档中的提示词](docs/custom-provider-llm-prompt.md) 和 API 文档发给 AI，获取完整配置 JSON，再按 [预置配置](#preset-config) 的说明用于部署。
+
+完整配置方法、字段说明、参数示例及可复制给 AI 的提示词，见 [自定义供应商配置文档](docs/custom-provider-llm-prompt.md)。
+
+---
+
+<a id="cloud-sync"></a>
+## ☁️ 云同步（S3 / WebDAV）
+
+在 **「设置 → 云同步」** 中配置自己的 S3 兼容存储或 WebDAV 服务，即可在电脑、手机等多台设备之间增量同步数据，无需部署额外后端。
+
+- **支持协议**：
+  - **S3 兼容存储**：支持 Cloudflare R2、AWS S3、Backblaze B2、MinIO、阿里云 OSS、腾讯云 COS 等，可配置服务端点、存储桶、区域、目录前缀以及路径风格（Path-Style）。
+  - **WebDAV**：支持自建 WebDAV 容器、Alist、Nextcloud、坚果云等标准 WebDAV 服务。
+- **增量同步与合并**：图片按内容哈希去重增量上传下载，任务、收藏夹与 Agent 对话按记录自动合并并同步删除；同步删除记录时会自动清理不再被引用的云端原图，在「设置 → 数据管理」中清空本机数据不会影响云端，如需手动扫描残留图片或重置远端，可在「设置 → 云同步」中清理云端未引用图片或清空云端数据。
+- **可控触发与同步范围**：支持分别勾选「包含配置」（含 API 密钥与偏好设置，默认关闭）与「包含任务和图片」（覆盖范围与「数据管理」一致），并可调整传输并发数（1–16，默认 4）；默认手动点击同步，也可按需开启「启动时自动同步」。同步期间会显示高优先级进度弹窗并支持取消。
+- **网页版跨域（CORS）说明**：
+  - 网页版直连 S3 兼容存储时，需在存储桶中为当前站点配置 CORS 规则，允许 `GET`、`PUT`、`HEAD`、`DELETE` 方法以及 `Authorization`、`Content-Type`、`x-amz-date`、`x-amz-content-sha256` 请求头（或 `*`）。
+  - 坚果云等公有 WebDAV 通常不支持浏览器跨域，网页版直连会被浏览器拦截；建议在 Windows 桌面客户端中直连，或通过同域反向代理访问自建 WebDAV，也可改用 S3 兼容存储。
+
+---
+
+<a id="url-quick-fill"></a>
+## 🛠️ URL 传参快速填充
+
+单个内置服务商配置可通过 URL 查询参数分享。自定义服务商、多个配置或含配置说明等复杂字段时，使用 `?settings=<JSON>`。
+
+| 参数 | 说明 | 示例 |
+|------|------|------|
+| `profileId` | 目标配置 ID；匹配到同 ID 配置时直接更新 | `?profileId=my-service` |
+| `provider` | 内置服务商 ID，可选 `openai`、`google`、`xai`、`bytedance`、`new-api`、`sb2api-async`、`fal`，省略时默认 `openai` | `?provider=new-api` |
+| `showInModelList` | 在输入框模型列表中展示此配置及其模型，默认关闭 | `?showInModelList=true` |
+| `profileName` | 配置名称，默认“URL 参数配置” | `?profileName=我的配置` |
+| `apiUrl` | API Base URL | `?apiUrl=https://api.example.com/v1` |
+| `apiKey` | API Key | `?apiKey=sk-xxxx` |
+| `apiMode` | `images` 或 `responses`，默认 `images` | `?apiMode=responses` |
+| `model` | 模型 ID，多个模型以逗号分隔，可在首页切换 | `?model=gpt-image-2.6-sunburst,gpt-image-2` |
+| `reasoningEffort` | 文本模型推理强度 | `?reasoningEffort=high` |
+| `imageGenerationModel` | Responses API 的图像生成工具模型，留空使用 API 默认值 | `?imageGenerationModel=gpt-image-2.6-sunburst` |
+| `svgModel` | SVG 编写模型；留空行为见上方配置字段说明 | `?svgModel=gpt-6.2-sol` |
+| `svgReasoningEffort` | SVG 编写模型的独立推理强度，fal.ai 不适用 | `?svgReasoningEffort=high` |
+| `streamImages` | 流式传输，`true` 开启、`false` 关闭 | `?streamImages=true` |
+| `streamPartialImages` | 中间步骤图像数（需配合 streamImages） | `?streamPartialImages=2` |
+| `transparentBackgroundMethod` | 透明背景实现方式：`api`（原生）或 `local`（本地后处理） | `?transparentBackgroundMethod=local` |
+| `responseFormatB64Json` | 是否要求返回 Base64 图片数据，留空按默认值 | `?responseFormatB64Json=false` |
+| `codexCli` | Codex CLI 兼容模式 | `?codexCli=true` |
+| `timeout` | 请求超时秒数 | `?timeout=600` |
+
+手写链接省略参数时，更新已有配置会保留原值（切换服务商时，未指定的连接参数改用目标服务商的设置），新建配置使用部署或程序默认值。应用复制的链接只携带该服务商适用的参数。`reasoningEffort=`、`svgModel=`、`svgReasoningEffort=`、`responseFormatB64Json=` 均表示恢复默认。
+
+在客户端中，复制导入链接后切回客户端，即会提示导入。
+
+集成示例（New API 聊天系统）：
+
+```text
+https://gpt-image-playground.cooksleep.dev?provider=new-api&apiUrl={address}&apiKey={key}&model=gpt-image-2.6-sunburst
+```
+
+```text
+https://cooksleep.github.io/gpt_image_playground?provider=new-api&apiUrl={address}&apiKey={key}&model=gpt-image-2.6-sunburst
+```
+
 
 ---
 
