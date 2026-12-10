@@ -686,7 +686,7 @@ export async function callGeminiAgentApi(opts: {
   try {
     const response = await apiFetch(url, {
       method: 'POST',
-      headers: createGeminiHeaders(profile),
+      headers: createGeminiHeaders(profile, 'text'),
       cache: 'no-store',
       body: JSON.stringify(body),
       signal: controller.signal,
@@ -744,7 +744,7 @@ export async function callGeminiAgentTitleApi(opts: {
   try {
     const response = await apiFetch(url, {
       method: 'POST',
-      headers: createGeminiHeaders(profile),
+      headers: createGeminiHeaders(profile, 'text'),
       cache: 'no-store',
       body: JSON.stringify(body),
       signal: controller.signal,

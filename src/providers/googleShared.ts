@@ -16,10 +16,12 @@ export function buildGeminiEndpointUrl(profile: ApiProfile, stream = false) {
   return buildProfileApiUrl(profile, `models/${encodeURIComponent(model)}${action}`, proxyConfig, useApiProxy, 'v1beta')
 }
 
-export function createGeminiHeaders(profile: ApiProfile): Record<string, string> {
+export function createGeminiHeaders(profile: ApiProfile, apiKind: 'image' | 'text' = 'image'): Record<string, string> {
   return {
     'Content-Type': 'application/json',
     'x-goog-api-key': profile.apiKey,
+    // 告诉站点代理这条请求该用图像 KEY 还是文本 KEY（未部署代理时该头无副作用）
+    'X-Api-Kind': apiKind,
   }
 }
 

@@ -233,6 +233,8 @@ describe('callGeminiAgentApi', () => {
     const [url, init] = fetchMock.mock.calls[0]
     expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro-preview:generateContent')
     expect((init?.headers as Record<string, string>)['x-goog-api-key']).toBe('gemini-key')
+    // 站点代理按 X-Api-Kind 分流：文本 Agent 必须走文本上游，否则会误用图像 KEY
+    expect((init?.headers as Record<string, string>)['X-Api-Kind']).toBe('text')
 
     const body = JSON.parse(String(init?.body))
     expect(body.systemInstruction.parts[0].text).toContain('generate_image')
